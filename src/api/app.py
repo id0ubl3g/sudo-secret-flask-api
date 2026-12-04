@@ -2,6 +2,7 @@ from config.permissions_config import ROLE_LEVELS
 from config.limits_config import *
 from config.session_config import *
 from config.input_config import *
+from config.audit_config import *
 
 from config.providers.initialize_google_identity import initialize_google_identity
 from config.providers.initialize_encryption import initialize_encryption
@@ -11,6 +12,7 @@ from config.providers.initialize_redis import initialize_redis
 from src.services.errors import ServiceError, AccessDenied, InvalidGoogleToken, GoogleUnavailable
 from src.services.google_identity_service import GoogleIdentityService
 from src.services.credential_service import CredentialService
+from src.services.metrics_service import MetricsService
 from src.services.account_service import AccountService
 from src.services.session_service import SessionService
 from src.services.presence_service import PresenceService
@@ -83,6 +85,7 @@ class Server:
         self.presence_service = PresenceService(self.redis_client)
         self.account_service = AccountService(self.database, self.audit_service, self.session_service, google_identity["allowed_domains"])
         self.credential_service = CredentialService(self.database, cipher, self.audit_service)
+        self.metrics_service = MetricsService(self.database, self.audit_service)
         self.google_identity_service = GoogleIdentityService(google_identity["client_id"], google_identity["request"], self.redis_client)
 
         cors_origins = [origin.strip() for origin in os.getenv("CORS_ORIGINS", "").split(",") if origin.strip()]
@@ -231,6 +234,9 @@ class Server:
             return wrapper
 
         return decorator
+
+    def audit_period(self) -> dict:
+        return self.metrics_service.period(request.args.get("days"), request.args.get("from"), request.args.get("to"))
 
     def handle_errors(self, view):
         @wraps(view)
@@ -644,3 +650,65 @@ class Server:
         def credentials_activity(credential_id: str) -> Response:
             activity = self.credential_service.activity(current_user["organization_id"], credential_id, CREDENTIAL_ACTIVITY_LIMIT)
             return jsonify({"data": activity}), 200
+
+        @self.app.route('/api/audit/summary', methods=['GET'])
+        @self.limiter.limit(READ_RATE_LIMIT)
+        @jwt_required()
+        @self.require_permission("audit:read")
+        @self.handle_errors
+        def audit_summary() -> Response:
+            summary = self.metrics_service.summary(current_user["organization_id"], self.audit_period())
+            return jsonify({"data": summary}), 200
+
+        @self.app.route('/api/audit/users', methods=['GET'])
+        @self.limiter.limit(READ_RATE_LIMIT)
+        @jwt_required()
+        @self.require_permission("audit:read")
+        @self.handle_errors
+        def audit_users() -> Response:
+            return jsonify(self.metrics_service.users(current_user["organization_id"], self.audit_period())), 200
+
+        @self.app.route('/api/audit/users/<string:user_id>', methods=['GET'])
+        @self.limiter.limit(READ_RATE_LIMIT)
+        @jwt_required()
+        @self.require_permission("audit:read")
+        @self.handle_errors
+        def audit_user(user_id: str) -> Response:
+            detail = self.metrics_service.user(current_user["organization_id"], user_id, self.audit_period())
+            return jsonify({"data": detail}), 200
+
+        @self.app.route('/api/audit/events', methods=['GET'])
+        @self.limiter.limit(READ_RATE_LIMIT)
+        @jwt_required()
+        @self.require_permission("audit:read")
+        @self.handle_errors
+        def audit_events() -> Response:
+            events = self.metrics_service.events(
+                current_user["organization_id"],
+                self.audit_period(),
+                request.args.get("scope") or None,
+                request.args.get("action") or None,
+                request.args.get("user_id") or None,
+                request.args.get("credential_id") or None,
+                request.args.get("before") or None,
+                request.args.get("limit") or None
+            )
+            return jsonify(events), 200
+
+        @self.app.route('/api/audit/events/export', methods=['GET'])
+        @self.limiter.limit(SENSITIVE_RATE_LIMIT)
+        @jwt_required()
+        @self.require_permission("audit:read")
+        @self.handle_errors
+        def audit_events_export() -> Response:
+            period = self.audit_period()
+            content = self.metrics_service.export_events(
+                current_user,
+                period,
+                request.args.get("scope") or None,
+                request.args.get("action") or None,
+                request.args.get("user_id") or None,
+                request.args.get("credential_id") or None
+            )
+            filename = f"sudo-secret-auditoria-{period['from']}-{period['to']}.csv"
+            return Response(content, mimetype="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{filename}"'})

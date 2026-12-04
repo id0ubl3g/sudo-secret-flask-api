@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 CREATE INDEX IF NOT EXISTS audit_logs_organization_idx ON audit_logs (organization_id, id DESC);
 CREATE INDEX IF NOT EXISTS audit_logs_credential_idx ON audit_logs (credential_id, id DESC);
 CREATE INDEX IF NOT EXISTS audit_logs_user_idx ON audit_logs (user_id, id DESC);
+CREATE INDEX IF NOT EXISTS audit_logs_organization_created_idx ON audit_logs (organization_id, created_at DESC);
 
 CREATE OR REPLACE FUNCTION audit_logs_append_only() RETURNS trigger AS $$
 BEGIN

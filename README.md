@@ -85,6 +85,7 @@ The Sudo Secret Flask API is a backend developed with Flask that keeps the share
   │   │   ├── initialize_google_identity.py
   │   │   ├── initialize_postgres.py
   │   │   └── initialize_redis.py
+  │   ├── audit_config.py
   │   ├── input_config.py
   │   ├── limits_config.py
   │   ├── path_config.py
@@ -103,6 +104,7 @@ The Sudo Secret Flask API is a backend developed with Flask that keeps the share
   │   │   ├── credential_service.py
   │   │   ├── errors.py
   │   │   ├── google_identity_service.py
+  │   │   ├── metrics_service.py
   │   │   ├── presence_service.py
   │   │   └── session_service.py
   │   └── utils/
@@ -288,6 +290,13 @@ docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTG
 | `POST` | `/api/credentials/<credential_id>/versions/<version_id>/reveal` | `credentials:history` | Returns a previous password to show it on screen. |
 | `POST` | `/api/credentials/<credential_id>/versions/<version_id>/copy` | `credentials:history` | Returns a previous password to copy it. |
 | `GET` | `/api/credentials/<credential_id>/activity` | `credentials:history` | Lists the last 20 changes of a credential. |
+| `GET` | `/api/audit/summary` | `audit:read` | Returns password views, copies, deletions and changes of the period: totals, per user, per credential, per hour of the day and per day. |
+| `GET` | `/api/audit/users` | `audit:read` | Lists every user of the organization with their logins, failed logins, views, copies, changes, deletions and last action in the period. |
+| `GET` | `/api/audit/users/<user_id>` | `audit:read` | Returns one user's activity in the period: totals, first and last login, devices and IPs, logins and password reads per hour of the day, and the credentials they read. |
+| `GET` | `/api/audit/events` | `audit:read` | Lists the events of the period, newest first, 50 per page (`limit` up to 100). `scope=all` includes sign-ins and user administration, otherwise only credential events. Filters: `action` (`view`, `copy`, `delete`, `change`, and with `scope=all` also `login`, `login_failed`, `admin`), `user_id` (with `scope=all`, also events done to that user) and `credential_id`. Pass `next_before` from a page as `before` to get the next one. |
+| `GET` | `/api/audit/events/export` | `audit:read` | Downloads the same events as CSV, up to 10,000 rows, and writes `audit.export` to the audit log. |
+
+The `/api/audit` routes take the period as `days` (1 to 180, 180 by default) or as `from` and `to` dates (`YYYY-MM-DD`) inside the last 180 days. Days and hours follow `AUDIT_TIMEZONE`.
 
 Every endpoint under `/api` except `/api/auth/google` and `/api/auth/refresh` requires the access token in the `Authorization: Bearer <token>` header. `/api/auth/refresh` reads the refresh token from its cookie and requires the `X-CSRF-TOKEN` header. Every endpoint is limited to the organization of the signed-in user: an id from another organization answers `404`.
 
@@ -348,7 +357,8 @@ curl -X POST "http://127.0.0.1:5000/api/auth/google" \
       "credentials:reveal",
       "credentials:write",
       "users:manage",
-      "users:read"
+      "users:read",
+      "audit:read"
     ]
   }
 }
@@ -593,7 +603,7 @@ Roles and their permissions are defined in `config/permissions_config.py`. Each 
 | ---- | ----------- |
 | `viewer` | `credentials:read`, `credentials:reveal`: list credentials and show or copy their passwords |
 | `editor` | Everything above and `credentials:write`: create and change credentials |
-| `admin` | Everything above and `credentials:delete`, `credentials:history`, `users:read`, `users:manage`: delete credentials, see the activity and old passwords, and manage users |
+| `admin` | Everything above and `credentials:delete`, `credentials:history`, `users:read`, `users:manage`, `audit:read`: delete credentials, see the activity and old passwords, manage users and see the access metrics |
 
 Administrators cannot change, disable or revoke the sessions of their own account, so an organization is never left without an administrator by mistake. `GET /api/auth/me` returns the permissions of the signed-in user so the frontend can hide what they cannot do; the API checks them again on every request.
 
@@ -641,6 +651,9 @@ Other uses of cryptography in the API:
 | `credential.create`, `credential.update`, `credential.delete` | A credential was created, changed or deleted |
 | `credential.view`, `credential.copy` | A password was shown or copied |
 | `credential.view_previous`, `credential.copy_previous` | An old password was shown or copied |
+| `audit.export` | An administrator exported the audit log as CSV |
+
+5. Administrators read the log back through the `/api/audit` routes, over a window of up to 180 days set in `config/audit_config.py`. The window only limits what is shown: older records stay in the log.
 
 ## How Rate Limiting Works
 

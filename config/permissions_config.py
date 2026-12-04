@@ -17,7 +17,8 @@ ADMIN_PERMISSIONS = EDITOR_PERMISSIONS | {
     "credentials:delete",
     "credentials:history",
     "users:read",
-    "users:manage"
+    "users:manage",
+    "audit:read"
 }
 
 ROLE_PERMISSIONS = {
