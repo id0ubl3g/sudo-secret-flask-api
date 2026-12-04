@@ -1,0 +1,23 @@
+from datetime import timedelta
+
+DEFAULT_RATE_LIMIT = "120 per minute"
+HEALTH_RATE_LIMIT = "60 per minute"
+LOGIN_RATE_LIMIT = "10 per minute"
+REFRESH_RATE_LIMIT = "30 per minute"
+READ_RATE_LIMIT = "200 per minute"
+WRITE_RATE_LIMIT = "60 per minute"
+SENSITIVE_RATE_LIMIT = "30 per minute"
+
+LOGIN_MAX_FAILURES = 5
+LOGIN_FAILURE_WINDOW = timedelta(minutes=15)
+LOGIN_BLOCK_DURATION = timedelta(minutes=15)
+
+ABUSE_VIOLATION_WINDOW = timedelta(minutes=5)
+ABUSE_WARNING_AT = 3
+ABUSE_BLOCK_AT = 4
+ABUSE_BLOCK_DURATION = timedelta(minutes=30)
+
+MAX_CONTENT_LENGTH = 64 * 1024
+MAX_GOOGLE_CREDENTIAL_LENGTH = 4096
+
+CREDENTIAL_ACTIVITY_LIMIT = 20
