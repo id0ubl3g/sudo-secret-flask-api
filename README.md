@@ -3,7 +3,7 @@
 <!-- markdownlint-disable MD033 -->
 
 <div align="center">
-  <h1>🔐</h1>
+  <img src=".github/sudo-secret-logo.png" alt="Sudo Secret Logo" width="130">
   <h1><b>Sudo Secret Flask API</b></h1>
   <p>Flask API for a company password vault with Google Workspace sign-in, encrypted secrets and a full audit trail.</p>
   <p>
@@ -77,6 +77,8 @@ The Sudo Secret Flask API is a backend developed with Flask that keeps the share
 
 ```plaintext
 └── sudo-secret-flask-api/
+  ├── .github/
+  │   └── sudo-secret-logo.png
   ├── config/
   │   ├── providers/
   │   │   ├── initialize_encryption.py
