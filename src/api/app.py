@@ -546,6 +546,15 @@ class Server:
             credentials = self.credential_service.list(current_user["organization_id"], search)
             return jsonify({"data": credentials}), 200
 
+        @self.app.route('/api/credentials/options', methods=['GET'])
+        @self.limiter.limit(READ_RATE_LIMIT)
+        @jwt_required()
+        @self.require_permission("credentials:read")
+        @self.handle_errors
+        def credentials_options() -> Response:
+            options = self.credential_service.options(current_user["organization_id"])
+            return jsonify({"data": options}), 200
+
         @self.app.route('/api/credentials', methods=['POST'])
         @self.limiter.limit(WRITE_RATE_LIMIT)
         @jwt_required()

@@ -29,6 +29,8 @@ READ_ACTIONS = {"credential.view", "credential.copy"}
 
 PREVIOUS_READ_ACTIONS = {"credential.view_previous", "credential.copy_previous"}
 
+CANONICAL_FIELDS = ("company", "service")
+
 class CredentialService:
     def __init__(self, database, cipher, audit_service) -> None:
         self.database = database
@@ -60,6 +62,41 @@ class CredentialService:
             return value.lower()
 
         return value
+
+    @staticmethod
+    def _canonical(connection, organization_id, field: str, value):
+        if value is None or field not in CANONICAL_FIELDS:
+            return value
+
+        existing = connection.execute(
+            sql.SQL(
+                """
+                SELECT {field} AS value FROM credentials
+                WHERE organization_id = %s AND deleted_at IS NULL AND lower({field}) = lower(%s)
+                ORDER BY created_at
+                LIMIT 1
+                """
+            ).format(field=sql.Identifier(field)),
+            (organization_id, value)
+        ).fetchone()
+
+        return existing["value"] if existing else value
+
+    def options(self, organization_id) -> dict:
+        return {
+            field: self.database.fetch_all(
+                sql.SQL(
+                    """
+                    SELECT min({field}) AS value, count(*) AS count FROM credentials
+                    WHERE organization_id = %s AND deleted_at IS NULL AND {field} IS NOT NULL
+                    GROUP BY lower({field})
+                    ORDER BY lower(min({field}))
+                    """
+                ).format(field=sql.Identifier(field)),
+                (organization_id,)
+            )
+            for field in CANONICAL_FIELDS
+        }
 
     def list(self, organization_id, search: str | None = None) -> list[dict]:
         conditions = ["c.organization_id = %s", "c.deleted_at IS NULL"]
@@ -93,6 +130,8 @@ class CredentialService:
         values = {field: self._normalize(field, self._clean(data.get(field))) for field in CREDENTIAL_TEXT_FIELDS}
 
         with self.database.transaction() as connection:
+            values = {field: self._canonical(connection, actor["organization_id"], field, value) for field, value in values.items()}
+
             created = connection.execute(
                 """
                 INSERT INTO credentials (organization_id, company, service, email, secret_ciphertext, secret_updated_by, created_by, updated_by)
@@ -146,7 +185,7 @@ class CredentialService:
 
             for field in CREDENTIAL_TEXT_FIELDS:
                 if field in data:
-                    value = self._normalize(field, self._clean(data[field]))
+                    value = self._canonical(connection, actor["organization_id"], field, self._normalize(field, self._clean(data[field])))
 
                     if value != current[field]:
                         changes[field] = value

@@ -278,6 +278,7 @@ docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTG
 | `POST` | `/api/accounts/users/<user_id>/reject` | `users:manage` | Rejects a pending access request, leaving the user disabled. |
 | `DELETE` | `/api/accounts/users/<user_id>/sessions` | `users:manage` | Revokes every session of a user. |
 | `GET` | `/api/credentials` | `credentials:read` | Lists the credentials, without passwords. `search` filters by company, service or email (up to 100 characters). |
+| `GET` | `/api/credentials/options` | `credentials:read` | Lists the companies and services already in use, with how many credentials each has. |
 | `POST` | `/api/credentials` | `credentials:write` | Creates a credential. |
 | `GET` | `/api/credentials/<credential_id>` | `credentials:read` | Returns one credential, without the password. |
 | `PATCH` | `/api/credentials/<credential_id>` | `credentials:write` | Changes any field of a credential. A new password keeps the old one in the history. |
@@ -404,7 +405,7 @@ curl -X POST "http://127.0.0.1:5000/api/accounts/users/{user_id}/approve" \
 
 - **URL**: `/api/credentials`
 - **Method**: `POST`
-- **Description**: Creates a credential and encrypts its password. Returns the credential without the password. The email is stored in lowercase, and spaces around the company, service and email are removed; the password is stored exactly as sent.
+- **Description**: Creates a credential and encrypts its password. Returns the credential without the password. The email is stored in lowercase, and spaces around the company, service and email are removed; the password is stored exactly as sent. A company or service that matches an existing one apart from letter case takes the existing spelling.
 - **Security**: JWT Bearer token with `credentials:write`.
 
 ##### Request Body Create Credential:
