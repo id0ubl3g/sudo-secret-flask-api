@@ -1,0 +1,31 @@
+# Byte-compiled
+__pycache__/
+
+# Environments
+.venv
+.env
+
+# Frontend (separate repository)
+frontend/
+
+# Database
+temp/
+dump.rdb
+
+# IDE
+.vscode/
+
+# Ignore the test folder
+tests/
+
+# Docker
+*.tar
+
+# Json files (Google OAuth client files must never be committed)
+*.json
+
+# Local compose overrides
+docker-compose.override.yml
+
+# Database backups
+backups/

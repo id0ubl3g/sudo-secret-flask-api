@@ -1,0 +1,37 @@
+# Byte-compiled
+__pycache__/
+
+# Environments
+.venv
+.env
+
+# Git
+.git
+.github
+
+# Frontend
+frontend/
+
+# Database
+temp/
+dump.rdb
+
+# IDE
+.vscode/
+
+# Ignore the test folder
+tests/
+
+# Docker
+*.tar
+Dockerfile
+docker-compose.yml
+
+# Markdown files
+*.md
+
+# Json files
+*.json
+
+# Database backups
+backups/
