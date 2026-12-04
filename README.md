@@ -610,12 +610,13 @@ Administrators cannot change, disable or revoke the sessions of their own accoun
 ## How Encryption Works
 
 1. Passwords are encrypted with [Fernet](https://github.com/fernet/spec/blob/master/Spec.md) from the `cryptography` library before they reach the database, and only the `secret_ciphertext` column holds them. The company, service and email are stored as plain text so they can be searched.
-2. Fernet encrypts with AES-128 in CBC mode, with a random 128-bit IV for each password and PKCS7 padding, and signs the version, the timestamp, the IV and the ciphertext with HMAC-SHA256 (encrypt-then-MAC). A ciphertext changed in the database fails the signature check and is never decrypted: the API answers `500` and logs `credential_decryption_failed`.
-3. Each key is 32 random bytes in URL-safe base64: the first 16 bytes sign and the last 16 encrypt. `make env` generates it with `os.urandom(32)`.
-4. `CREDENTIALS_ENCRYPTION_KEYS` accepts several keys separated by commas, loaded into a `MultiFernet`. The first key encrypts every new password, and every key is tried to decrypt.
-5. To change the key, put a new one first and keep the old ones after it. Passwords are encrypted again with the new key only when they change, so never remove a key while passwords encrypted with it remain, including the old ones in the history.
-6. Passwords are decrypted only by the reveal and copy endpoints, one at a time, and to compare a new password with the current one during an update. Lists and single credentials never carry them, and the audit log never stores them.
-7. The keys live in `.env` on the server. Anyone with both the database and the `.env` can read every password, so keep the `.env` readable only by its owner and store its copies apart from the database dumps.
+2. Passwords are encrypted and not hashed (as with bcrypt or Argon2) because a hash only goes one way: the vault has to show the original password back to the team, so the encryption must be reversible, and whoever holds the key can read every password.
+3. Fernet encrypts with AES-128 in CBC mode, with a random 128-bit IV for each password and PKCS7 padding, and signs the version, the timestamp, the IV and the ciphertext with HMAC-SHA256 (encrypt-then-MAC). A ciphertext changed in the database fails the signature check and is never decrypted: the API answers `500` and logs `credential_decryption_failed`.
+4. Each key is 32 random bytes in URL-safe base64: the first 16 bytes sign and the last 16 encrypt. `make env` generates it with `os.urandom(32)`.
+5. `CREDENTIALS_ENCRYPTION_KEYS` accepts several keys separated by commas, loaded into a `MultiFernet`. The first key encrypts every new password, and every key is tried to decrypt.
+6. To change the key, put a new one first and keep the old ones after it. Passwords are encrypted again with the new key only when they change, so never remove a key while passwords encrypted with it remain, including the old ones in the history.
+7. Passwords are decrypted only by the reveal and copy endpoints, one at a time, and to compare a new password with the current one during an update. Lists and single credentials never carry them, and the audit log never stores them.
+8. The keys live in `.env` on the server. Anyone with both the database and the `.env` can read every password, so keep the `.env` readable only by its owner and store its copies apart from the database dumps.
 
 Other uses of cryptography in the API:
 
