@@ -67,6 +67,7 @@ The Sudo Secret Flask API is a backend developed with Flask that keeps the share
 - Passwords are never returned in lists: they are read one at a time through the reveal and copy endpoints, and each read is audited
 - Password history: every replaced password is kept encrypted, with who set it and who replaced it, and administrators can reveal or copy it
 - Soft delete for credentials, so the history and the audit log stay intact
+- Envs: the `.env` files of each project and environment, encrypted with the same keys as the passwords and versioned the same way. Only the variable names stay readable, so the list can show `KEY=••••` without decrypting anything, and the audit log records which variables were added, changed or removed, never their values
 - Append-only audit log in PostgreSQL, enforced by a trigger that refuses any `UPDATE` or `DELETE`, with the IP and user agent of each action
 - Online presence and last seen time for each user, shown in the user list
 - Rate limiting backed by Redis per route, a sign-in block after repeated failures and a temporary block for clients that keep hitting the limits
@@ -102,6 +103,7 @@ The Sudo Secret Flask API is a backend developed with Flask that keeps the share
   │   │   ├── account_service.py
   │   │   ├── audit_service.py
   │   │   ├── credential_service.py
+  │   │   ├── env_service.py
   │   │   ├── errors.py
   │   │   ├── google_identity_service.py
   │   │   ├── metrics_service.py
@@ -290,10 +292,22 @@ docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTG
 | `POST` | `/api/credentials/<credential_id>/versions/<version_id>/reveal` | `credentials:history` | Returns a previous password to show it on screen. |
 | `POST` | `/api/credentials/<credential_id>/versions/<version_id>/copy` | `credentials:history` | Returns a previous password to copy it. |
 | `GET` | `/api/credentials/<credential_id>/activity` | `credentials:history` | Lists the last 20 changes of a credential. |
+| `GET` | `/api/envs` | `envs:read` | Lists the `.env` files with their variable names, without values. `search` filters by project, environment or variable name. |
+| `GET` | `/api/envs/options` | `envs:read` | Lists the projects and environments already in use, plus `development`, `staging` and `production`. |
+| `POST` | `/api/envs` | `envs:write` | Creates a `.env` from `project`, `environment` and `content` (up to 32 KB, at least one `KEY=value`). |
+| `GET` | `/api/envs/<env_file_id>` | `envs:read` | Returns one `.env`, without values. |
+| `PATCH` | `/api/envs/<env_file_id>` | `envs:write` | Changes the project, the environment or the content. New content keeps the old one in the history. |
+| `DELETE` | `/api/envs/<env_file_id>` | `envs:delete` | Deletes a `.env` (soft delete). |
+| `POST` | `/api/envs/<env_file_id>/reveal` | `envs:reveal` | Returns the content to show it on screen. |
+| `POST` | `/api/envs/<env_file_id>/copy` | `envs:reveal` | Returns the content to copy it. |
+| `POST` | `/api/envs/<env_file_id>/download` | `envs:reveal` | Returns the content to save it as a file. |
+| `POST` | `/api/envs/<env_file_id>/versions/<version_id>/reveal` | `envs:history` | Returns a previous version to show it on screen. |
+| `POST` | `/api/envs/<env_file_id>/versions/<version_id>/copy` | `envs:history` | Returns a previous version to copy it. |
+| `GET` | `/api/envs/<env_file_id>/activity` | `envs:history` | Lists the last 20 changes of a `.env`, with the variables added, changed and removed. |
 | `GET` | `/api/audit/summary` | `audit:read` | Returns password views, copies, deletions and changes of the period: totals, per user, per credential, per hour of the day and per day. |
 | `GET` | `/api/audit/users` | `audit:read` | Lists every user of the organization with their logins, failed logins, views, copies, changes, deletions and last action in the period. |
 | `GET` | `/api/audit/users/<user_id>` | `audit:read` | Returns one user's activity in the period: totals, first and last login, devices and IPs, logins and password reads per hour of the day, and the credentials they read. |
-| `GET` | `/api/audit/events` | `audit:read` | Lists the events of the period, newest first, 50 per page (`limit` up to 100). `scope=all` includes sign-ins and user administration, otherwise only credential events. Filters: `action` (`view`, `copy`, `delete`, `change`, and with `scope=all` also `login`, `login_failed`, `admin`), `user_id` (with `scope=all`, also events done to that user) and `credential_id`. Pass `next_before` from a page as `before` to get the next one. |
+| `GET` | `/api/audit/events` | `audit:read` | Lists the events of the period, newest first, 50 per page (`limit` up to 100). `scope=all` includes sign-ins and user administration, otherwise only credential events. Filters: `action` (`view`, `copy`, `delete`, `change`, and with `scope=all` also `env`, `login`, `login_failed`, `admin`), `user_id` (with `scope=all`, also events done to that user) and `credential_id`. Pass `next_before` from a page as `before` to get the next one. |
 | `GET` | `/api/audit/events/export` | `audit:read` | Downloads the same events as CSV, up to 10,000 rows, and writes `audit.export` to the audit log. |
 
 The `/api/audit` routes take the period as `days` (1 to 180, 180 by default) or as `from` and `to` dates (`YYYY-MM-DD`) inside the last 180 days. Days and hours follow `AUDIT_TIMEZONE`.
@@ -356,6 +370,11 @@ curl -X POST "http://127.0.0.1:5000/api/auth/google" \
       "credentials:read",
       "credentials:reveal",
       "credentials:write",
+      "envs:delete",
+      "envs:history",
+      "envs:read",
+      "envs:reveal",
+      "envs:write",
       "users:manage",
       "users:read",
       "audit:read"
@@ -601,9 +620,9 @@ Roles and their permissions are defined in `config/permissions_config.py`. Each 
 
 | Role | Permissions |
 | ---- | ----------- |
-| `viewer` | `credentials:read`, `credentials:reveal`: list credentials and show or copy their passwords |
-| `editor` | Everything above and `credentials:write`: create and change credentials |
-| `admin` | Everything above and `credentials:delete`, `credentials:history`, `users:read`, `users:manage`, `audit:read`: delete credentials, see the activity and old passwords, manage users and see the access metrics |
+| `viewer` | `credentials:read`, `credentials:reveal`, `envs:read`, `envs:reveal`: list credentials and `.env` files, and show, copy or download their secrets |
+| `editor` | Everything above and `credentials:write`, `envs:write`: create and change credentials and `.env` files |
+| `admin` | Everything above and `credentials:delete`, `credentials:history`, `envs:delete`, `envs:history`, `users:read`, `users:manage`, `audit:read`: delete credentials and `.env` files, see their activity and old versions, manage users and see the access metrics |
 
 Administrators cannot change, disable or revoke the sessions of their own account, so an organization is never left without an administrator by mistake. `GET /api/auth/me` returns the permissions of the signed-in user so the frontend can hide what they cannot do; the API checks them again on every request.
 
