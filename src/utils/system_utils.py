@@ -7,7 +7,7 @@ import re
 DOMAIN_PATTERN = r'^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$'
 NAME_PATTERN = r"^[\w À-ÿ.,&'()/+-]{2,100}$"
 SLUG_PATTERN = r'^[a-z0-9][a-z0-9-]{1,62}$'
-ENVIRONMENT_PATTERN = r'^[a-z0-9][a-z0-9._-]{0,39}$'
+ENVIRONMENT_PATTERN = r'^[a-z0-9][a-z0-9._-]{0,99}$'
 
 def is_valid_email(email: str) -> bool:
     try:
@@ -123,7 +123,7 @@ def validate_credential_data(data: dict, partial: bool) -> str | None:
 def validate_env_file_data(data: dict, partial: bool, max_content_length: int) -> str | None:
     rules = {
         "project": ("Project", 1, 120),
-        "environment": ("Environment", 1, 40),
+        "environment": ("Environment", 1, 100),
         "content": ("Content", 1, max_content_length)
     }
 
