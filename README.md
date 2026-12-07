@@ -59,7 +59,7 @@ The Sudo Secret Flask API is a backend developed with Flask that keeps the share
 - A Google ID token works only once: its SHA-256 is stored in Redis until it expires, so a captured token cannot be replayed
 - Only the domains in `ALLOWED_DOMAINS` can sign in, and the Google `hd` claim must match the email domain, so personal Gmail accounts are refused
 - Access requests: a new person from an allowed domain is created as `pending` and waits for an administrator to approve them with a role or reject them
-- Three roles (`viewer`, `editor`, `admin`) mapped to fine-grained permissions, checked against the database on every request
+- Three roles (`viewer`, `editor`, `admin`) mapped to fine-grained permissions, checked against the database on every request, plus a per-user access to credentials, envs or both
 - Sessions in Redis with 10-minute access tokens and a rotating refresh token in an `HttpOnly`, `SameSite=Strict` cookie protected by a CSRF token, with an absolute limit of 8 hours
 - Refresh token reuse detection that revokes the whole session
 - Disabling a user or changing their role revokes every session of that user at once, and administrators can revoke the sessions of any user
@@ -275,10 +275,10 @@ docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTG
 | `GET` | `/api/auth/me` | Signed in | Returns the profile of the signed-in user with its permissions. |
 | `GET` | `/api/accounts/users` | `users:read` | Lists the users of the organization, pending ones first, with `online` and `last_seen_at`. |
 | `GET` | `/api/accounts/users/<user_id>` | `users:read` | Returns one user. |
-| `PATCH` | `/api/accounts/users/<user_id>` | `users:manage` | Changes the `name` or `role` of a user. A new role revokes the user's sessions. |
+| `PATCH` | `/api/accounts/users/<user_id>` | `users:manage` | Changes the `name`, `role` or `access` of a user. A new role or access revokes the user's sessions. |
 | `POST` | `/api/accounts/users/<user_id>/disable` | `users:manage` | Disables a user and revokes their sessions. |
 | `POST` | `/api/accounts/users/<user_id>/enable` | `users:manage` | Enables a disabled user. |
-| `POST` | `/api/accounts/users/<user_id>/approve` | `users:manage` | Approves a pending access request with a `role`. |
+| `POST` | `/api/accounts/users/<user_id>/approve` | `users:manage` | Approves a pending access request with a `role` and, optionally, an `access`. |
 | `POST` | `/api/accounts/users/<user_id>/reject` | `users:manage` | Rejects a pending access request, leaving the user disabled. |
 | `DELETE` | `/api/accounts/users/<user_id>/sessions` | `users:manage` | Revokes every session of a user. |
 | `GET` | `/api/credentials` | `credentials:read` | Lists the credentials, without passwords. `search` filters by company, service or email (up to 100 characters). |
@@ -420,6 +420,8 @@ curl -X POST "http://127.0.0.1:5000/api/auth/refresh" \
 - **Request Fields**:
   - `role`: Role of the user (required).
     - Type: `String`, `viewer`, `editor` or `admin`
+  - `access`: Areas the user can open (optional, `all` by default). Ignored for administrators.
+    - Type: `String`, `all`, `credentials` or `envs`
 
 ###### Example Request Approve User
 
@@ -427,7 +429,7 @@ curl -X POST "http://127.0.0.1:5000/api/auth/refresh" \
 curl -X POST "http://127.0.0.1:5000/api/accounts/users/{user_id}/approve" \
 -H "Content-Type: application/json" \
 -H "Authorization: Bearer {token}" \
--d '{"role": "editor"}'
+-d '{"role": "editor", "access": "envs"}'
 ```
 
 #### Create Credential Endpoint
@@ -623,6 +625,8 @@ Roles and their permissions are defined in `config/permissions_config.py`. Each 
 | `viewer` | `credentials:read`, `credentials:reveal`, `envs:read`, `envs:reveal`: list credentials and `.env` files, and show, copy or download their secrets |
 | `editor` | Everything above and `credentials:write`, `envs:write`: create and change credentials and `.env` files |
 | `admin` | Everything above and `credentials:delete`, `credentials:history`, `envs:delete`, `envs:history`, `users:read`, `users:manage`, `audit:read`: delete credentials and `.env` files, see their activity and old versions, manage users and see the access metrics |
+
+On top of the role, each user has an `access` that limits the areas they reach: `all` (credentials and envs, the default), `credentials` or `envs`. It removes the `credentials:*` or `envs:*` permissions of the other area, so an `editor` with `access` set to `envs` can create and change `.env` files but cannot list or read any password. Administrators always have `all`, so the control panel is never left out of reach. Changing a user's access revokes their sessions and is written to the audit log with the old and new value, like a change of role.
 
 Administrators cannot change, disable or revoke the sessions of their own account, so an organization is never left without an administrator by mistake. `GET /api/auth/me` returns the permissions of the signed-in user so the frontend can hide what they cannot do; the API checks them again on every request.
 
