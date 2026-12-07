@@ -42,7 +42,8 @@ EVENT_COLUMNS = """
     a.metadata - %(hidden_metadata)s::text[] AS metadata,
     u.id AS user_id, u.name AS user_name, u.email AS user_email, u.picture_url AS user_picture_url,
     target.id AS target_user_id, target.name AS target_user_name,
-    c.id AS credential_id, c.company, c.service, c.deleted_at IS NOT NULL AS credential_deleted
+    c.id AS credential_id, c.company, c.service, c.deleted_at IS NOT NULL AS credential_deleted,
+    e.id AS env_file_id, e.project, e.environment, e.deleted_at IS NOT NULL AS env_file_deleted
 """
 
 EVENT_FROM = """
@@ -50,6 +51,7 @@ EVENT_FROM = """
     LEFT JOIN users u ON u.id = a.user_id
     LEFT JOIN users target ON target.id = a.target_user_id
     LEFT JOIN credentials c ON c.id = a.credential_id
+    LEFT JOIN env_files e ON e.id = a.env_file_id
 """
 
 class MetricsService:
@@ -391,7 +393,7 @@ class MetricsService:
 
         buffer = io.StringIO()
         writer = csv.writer(buffer)
-        writer.writerow(["data_hora", "acao", "usuario", "email", "alvo", "empresa", "servico", "campos", "ip", "dispositivo"])
+        writer.writerow(["data_hora", "acao", "usuario", "email", "alvo", "empresa", "servico", "projeto", "ambiente", "campos", "ip", "dispositivo"])
 
         for row in rows:
             writer.writerow([
@@ -402,6 +404,8 @@ class MetricsService:
                 row["target_user_name"] or "",
                 row["company"] or "",
                 row["service"] or "",
+                row["project"] or "",
+                row["environment"] or "",
                 " ".join(row["changed_fields"] or []),
                 row["ip_address"] or "",
                 row["user_agent"] or ""

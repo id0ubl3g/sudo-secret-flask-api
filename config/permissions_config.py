@@ -6,16 +6,21 @@ ROLE_LEVELS = {
 
 VIEWER_PERMISSIONS = {
     "credentials:read",
-    "credentials:reveal"
+    "credentials:reveal",
+    "envs:read",
+    "envs:reveal"
 }
 
 EDITOR_PERMISSIONS = VIEWER_PERMISSIONS | {
-    "credentials:write"
+    "credentials:write",
+    "envs:write"
 }
 
 ADMIN_PERMISSIONS = EDITOR_PERMISSIONS | {
     "credentials:delete",
     "credentials:history",
+    "envs:delete",
+    "envs:history",
     "users:read",
     "users:manage",
     "audit:read"

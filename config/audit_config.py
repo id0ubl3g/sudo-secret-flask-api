@@ -16,6 +16,19 @@ AUDIT_CREDENTIAL_GROUPS = {
     "change": ("credential.create", "credential.update")
 }
 
+AUDIT_ENV_GROUPS = {
+    "env": (
+        "env.create",
+        "env.update",
+        "env.delete",
+        "env.view",
+        "env.copy",
+        "env.download",
+        "env.view_previous",
+        "env.copy_previous"
+    )
+}
+
 AUDIT_ACCOUNT_GROUPS = {
     "login": ("auth.login", "auth.logout"),
     "login_failed": ("auth.login_denied", "account.access_attempt"),
@@ -34,6 +47,6 @@ AUDIT_ACCOUNT_GROUPS = {
     )
 }
 
-AUDIT_ACTION_GROUPS = {**AUDIT_CREDENTIAL_GROUPS, **AUDIT_ACCOUNT_GROUPS}
+AUDIT_ACTION_GROUPS = {**AUDIT_CREDENTIAL_GROUPS, **AUDIT_ENV_GROUPS, **AUDIT_ACCOUNT_GROUPS}
 
 AUDIT_HIDDEN_METADATA = ("session_id",)

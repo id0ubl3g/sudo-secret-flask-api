@@ -12,13 +12,14 @@ from config.providers.initialize_redis import initialize_redis
 from src.services.errors import ServiceError, AccessDenied, InvalidGoogleToken, GoogleUnavailable
 from src.services.google_identity_service import GoogleIdentityService
 from src.services.credential_service import CredentialService
+from src.services.env_service import EnvService
 from src.services.metrics_service import MetricsService
 from src.services.account_service import AccountService
 from src.services.session_service import SessionService
 from src.services.presence_service import PresenceService
 from src.services.audit_service import AuditService
 
-from src.utils.system_utils import validate_json_object, validate_user_data, validate_credential_data
+from src.utils.system_utils import validate_json_object, validate_user_data, validate_credential_data, validate_env_file_data
 from src.utils.json_provider import JSONProvider
 
 from flask_jwt_extended import JWTManager, jwt_required, get_jwt, get_jwt_identity, current_user, verify_jwt_in_request, set_refresh_cookies, unset_jwt_cookies
@@ -85,6 +86,7 @@ class Server:
         self.presence_service = PresenceService(self.redis_client)
         self.account_service = AccountService(self.database, self.audit_service, self.session_service, google_identity["allowed_domains"])
         self.credential_service = CredentialService(self.database, cipher, self.audit_service)
+        self.env_service = EnvService(self.database, cipher, self.audit_service)
         self.metrics_service = MetricsService(self.database, self.audit_service)
         self.google_identity_service = GoogleIdentityService(google_identity["client_id"], google_identity["request"], self.redis_client)
 
@@ -649,6 +651,111 @@ class Server:
         @self.handle_errors
         def credentials_activity(credential_id: str) -> Response:
             activity = self.credential_service.activity(current_user["organization_id"], credential_id, CREDENTIAL_ACTIVITY_LIMIT)
+            return jsonify({"data": activity}), 200
+
+        @self.app.route('/api/envs', methods=['GET'])
+        @self.limiter.limit(READ_RATE_LIMIT)
+        @jwt_required()
+        @self.require_permission("envs:read")
+        @self.handle_errors
+        def envs_list() -> Response:
+            search = (request.args.get("search") or "").strip()[:100] or None
+            env_files = self.env_service.list(current_user["organization_id"], search)
+            return jsonify({"data": env_files}), 200
+
+        @self.app.route('/api/envs/options', methods=['GET'])
+        @self.limiter.limit(READ_RATE_LIMIT)
+        @jwt_required()
+        @self.require_permission("envs:read")
+        @self.handle_errors
+        def envs_options() -> Response:
+            options = self.env_service.options(current_user["organization_id"])
+            return jsonify({"data": options}), 200
+
+        @self.app.route('/api/envs', methods=['POST'])
+        @self.limiter.limit(WRITE_RATE_LIMIT)
+        @jwt_required()
+        @self.require_permission("envs:write")
+        @self.handle_errors
+        def envs_create() -> Response:
+            data = request.get_json(silent=True)
+            validation_error = validate_json_object(data, ENV_FILE_FIELDS) or validate_env_file_data(data, False, ENV_FILE_MAX_LENGTH)
+
+            if validation_error:
+                return self.create_error_response(validation_error, 400)
+
+            env_file = self.env_service.create(current_user, data)
+
+            return jsonify({"message": "Env file created successfully", "data": env_file}), 201
+
+        @self.app.route('/api/envs/<string:env_file_id>', methods=['GET'])
+        @self.limiter.limit(READ_RATE_LIMIT)
+        @jwt_required()
+        @self.require_permission("envs:read")
+        @self.handle_errors
+        def envs_get(env_file_id: str) -> Response:
+            env_file = self.env_service.get(current_user["organization_id"], env_file_id)
+            return jsonify({"data": env_file}), 200
+
+        @self.app.route('/api/envs/<string:env_file_id>', methods=['PATCH'])
+        @self.limiter.limit(WRITE_RATE_LIMIT)
+        @jwt_required()
+        @self.require_permission("envs:write")
+        @self.handle_errors
+        def envs_update(env_file_id: str) -> Response:
+            data = request.get_json(silent=True)
+            validation_error = validate_json_object(data, ENV_FILE_FIELDS) or validate_env_file_data(data, True, ENV_FILE_MAX_LENGTH)
+
+            if validation_error:
+                return self.create_error_response(validation_error, 400)
+
+            env_file = self.env_service.update(current_user, env_file_id, data)
+
+            return jsonify({"message": "Env file updated successfully", "data": env_file}), 200
+
+        @self.app.route('/api/envs/<string:env_file_id>', methods=['DELETE'])
+        @self.limiter.limit(WRITE_RATE_LIMIT)
+        @jwt_required()
+        @self.require_permission("envs:delete")
+        @self.handle_errors
+        def envs_delete(env_file_id: str) -> Response:
+            self.env_service.delete(current_user, env_file_id)
+            return jsonify({"message": "Env file deleted successfully"}), 200
+
+        @self.app.route('/api/envs/<string:env_file_id>/<string:operation>', methods=['POST'])
+        @self.limiter.limit(SENSITIVE_RATE_LIMIT)
+        @jwt_required()
+        @self.require_permission("envs:reveal")
+        @self.handle_errors
+        def envs_read(env_file_id: str, operation: str) -> Response:
+            actions = {"reveal": "env.view", "copy": "env.copy", "download": "env.download"}
+
+            if operation not in actions:
+                return self.create_error_response("Resource not found", 404)
+
+            content = self.env_service.read_content(current_user, env_file_id, actions[operation])
+            return jsonify({"data": {"content": content}}), 200
+
+        @self.app.route('/api/envs/<string:env_file_id>/versions/<string:version_id>/<string:operation>', methods=['POST'])
+        @self.limiter.limit(SENSITIVE_RATE_LIMIT)
+        @jwt_required()
+        @self.require_permission("envs:history")
+        @self.handle_errors
+        def envs_previous_content(env_file_id: str, version_id: str, operation: str) -> Response:
+            if operation not in ("reveal", "copy"):
+                return self.create_error_response("Resource not found", 404)
+
+            action = "env.view_previous" if operation == "reveal" else "env.copy_previous"
+            content = self.env_service.read_previous_content(current_user, env_file_id, version_id, action)
+            return jsonify({"data": {"content": content}}), 200
+
+        @self.app.route('/api/envs/<string:env_file_id>/activity', methods=['GET'])
+        @self.limiter.limit(READ_RATE_LIMIT)
+        @jwt_required()
+        @self.require_permission("envs:history")
+        @self.handle_errors
+        def envs_activity(env_file_id: str) -> Response:
+            activity = self.env_service.activity(current_user["organization_id"], env_file_id, ENV_FILE_ACTIVITY_LIMIT)
             return jsonify({"data": activity}), 200
 
         @self.app.route('/api/audit/summary', methods=['GET'])

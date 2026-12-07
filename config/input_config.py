@@ -20,6 +20,18 @@ CREDENTIAL_TEXT_FIELDS = (
     "email"
 )
 
+ENV_FILE_FIELDS = {
+    "project",
+    "environment",
+    "content"
+}
+
+ENV_FILE_SUGGESTED_ENVIRONMENTS = (
+    "development",
+    "staging",
+    "production"
+)
+
 LOGIN_FIELDS = {
     "credential"
 }

@@ -71,6 +71,39 @@ CREATE TABLE IF NOT EXISTS credential_secret_versions (
 
 CREATE INDEX IF NOT EXISTS credential_secret_versions_credential_idx ON credential_secret_versions (credential_id, replaced_at DESC);
 
+CREATE TABLE IF NOT EXISTS env_files (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    organization_id UUID NOT NULL REFERENCES organizations(id),
+    project TEXT NOT NULL,
+    environment TEXT NOT NULL,
+    variables TEXT[] NOT NULL DEFAULT '{}',
+    content_ciphertext TEXT NOT NULL,
+    content_updated_by UUID NOT NULL REFERENCES users(id),
+    content_updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_by UUID NOT NULL REFERENCES users(id),
+    updated_by UUID REFERENCES users(id),
+    deleted_by UUID REFERENCES users(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deleted_at TIMESTAMPTZ
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS env_files_organization_active_idx ON env_files (organization_id, lower(project), lower(environment)) WHERE deleted_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS env_file_versions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    env_file_id UUID NOT NULL REFERENCES env_files(id),
+    organization_id UUID NOT NULL REFERENCES organizations(id),
+    content_ciphertext TEXT NOT NULL,
+    variables TEXT[] NOT NULL DEFAULT '{}',
+    set_by UUID REFERENCES users(id),
+    set_at TIMESTAMPTZ NOT NULL,
+    replaced_by UUID NOT NULL REFERENCES users(id),
+    replaced_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS env_file_versions_env_file_idx ON env_file_versions (env_file_id, replaced_at DESC);
+
 CREATE TABLE IF NOT EXISTS audit_logs (
     id BIGSERIAL PRIMARY KEY,
     organization_id UUID REFERENCES organizations(id),
@@ -89,6 +122,10 @@ CREATE INDEX IF NOT EXISTS audit_logs_organization_idx ON audit_logs (organizati
 CREATE INDEX IF NOT EXISTS audit_logs_credential_idx ON audit_logs (credential_id, id DESC);
 CREATE INDEX IF NOT EXISTS audit_logs_user_idx ON audit_logs (user_id, id DESC);
 CREATE INDEX IF NOT EXISTS audit_logs_organization_created_idx ON audit_logs (organization_id, created_at DESC);
+
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS env_file_id UUID REFERENCES env_files(id);
+
+CREATE INDEX IF NOT EXISTS audit_logs_env_file_idx ON audit_logs (env_file_id, id DESC);
 
 CREATE OR REPLACE FUNCTION audit_logs_append_only() RETURNS trigger AS $$
 BEGIN
