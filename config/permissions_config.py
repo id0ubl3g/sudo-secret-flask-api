@@ -26,6 +26,14 @@ ADMIN_PERMISSIONS = EDITOR_PERMISSIONS | {
     "audit:read"
 }
 
+ACCESS_AREAS = {
+    "all": ("credentials", "envs"),
+    "credentials": ("credentials",),
+    "envs": ("envs",)
+}
+
+SCOPED_AREAS = ("credentials", "envs")
+
 ROLE_PERMISSIONS = {
     "viewer": VIEWER_PERMISSIONS,
     "editor": EDITOR_PERMISSIONS,

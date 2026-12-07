@@ -1,4 +1,4 @@
-from config.permissions_config import ROLE_LEVELS, ROLE_PERMISSIONS
+from config.permissions_config import ACCESS_AREAS, ROLE_LEVELS, ROLE_PERMISSIONS, SCOPED_AREAS
 
 from src.services.errors import AccessDenied, ServiceError
 from src.utils.system_utils import email_domain, is_valid_uuid, normalize_picture_url
@@ -11,7 +11,7 @@ logger = logging.getLogger("sudo_secret.accounts")
 
 USER_COLUMNS = """
     u.id, u.organization_id, o.name AS organization_name, o.slug AS organization_slug,
-    u.name, u.email, u.picture_url, u.role, u.status, u.created_at, u.updated_at, u.last_login_at,
+    u.name, u.email, u.picture_url, u.role, u.access, u.status, u.created_at, u.updated_at, u.last_login_at,
     (u.google_sub IS NOT NULL) AS google_linked,
     (
         SELECT count(*) FROM audit_logs a
@@ -29,11 +29,20 @@ class AccountService:
         self.session_service = session_service
 
     @staticmethod
-    def permissions_for(role: str) -> set:
-        return ROLE_PERMISSIONS.get(role, set())
+    def effective_access(role: str, access: str | None) -> str:
+        return "all" if role == "admin" else access if access in ACCESS_AREAS else "all"
+
+    @classmethod
+    def permissions_for(cls, role: str, access: str | None = "all") -> set:
+        areas = ACCESS_AREAS[cls.effective_access(role, access)]
+
+        return {
+            permission for permission in ROLE_PERMISSIONS.get(role, set())
+            if permission.split(":", 1)[0] not in SCOPED_AREAS or permission.split(":", 1)[0] in areas
+        }
 
     def has_permission(self, user: dict, permission: str) -> bool:
-        return permission in self.permissions_for(user.get("role"))
+        return permission in self.permissions_for(user.get("role"), user.get("access"))
 
     def can_manage(self, actor: dict, target: dict) -> bool:
         return self.has_permission(actor, "users:manage") and str(actor["id"]) != str(target["id"])
@@ -232,8 +241,13 @@ class AccountService:
 
             changes["role"] = data["role"]
 
+        if "access" in data and data["access"] != target["access"]:
+            changes["access"] = data["access"]
+
         if not changes:
             return target
+
+        field_changes = {field: {"from": target[field], "to": value} for field, value in changes.items() if field in ("role", "access")}
 
         assignments = sql.SQL(", ").join(
             sql.SQL("{} = {}").format(sql.Identifier(field), sql.Placeholder(field)) for field in changes
@@ -251,10 +265,11 @@ class AccountService:
                 user_id=actor["id"],
                 target_user_id=target["id"],
                 changed_fields=list(changes),
+                metadata={"changes": field_changes} if field_changes else None,
                 connection=connection
             )
 
-        if "role" in changes:
+        if "role" in changes or "access" in changes:
             self.session_service.revoke_all(target["id"])
 
         return self.get_user(actor["organization_id"], target["id"])
@@ -290,7 +305,7 @@ class AccountService:
 
         return self.get_user(actor["organization_id"], target["id"])
 
-    def review_access_request(self, actor: dict, user_id, approve: bool, role: str | None = None) -> dict:
+    def review_access_request(self, actor: dict, user_id, approve: bool, role: str | None = None, access: str = "all") -> dict:
         target = self.get_user(actor["organization_id"], user_id)
 
         if not self.can_manage(actor, target):
@@ -305,8 +320,8 @@ class AccountService:
         with self.database.transaction() as connection:
             if approve:
                 connection.execute(
-                    "UPDATE users SET status = 'active', role = %s, updated_by = %s, updated_at = now() WHERE id = %s AND organization_id = %s AND status = 'pending'",
-                    (role, actor["id"], target["id"], actor["organization_id"])
+                    "UPDATE users SET status = 'active', role = %s, access = %s, updated_by = %s, updated_at = now() WHERE id = %s AND organization_id = %s AND status = 'pending'",
+                    (role, access, actor["id"], target["id"], actor["organization_id"])
                 )
             else:
                 connection.execute(
@@ -319,8 +334,8 @@ class AccountService:
                 organization_id=actor["organization_id"],
                 user_id=actor["id"],
                 target_user_id=target["id"],
-                changed_fields=["role", "status"] if approve else ["status"],
-                metadata={"role": role} if approve else None,
+                changed_fields=["role", "access", "status"] if approve else ["status"],
+                metadata={"role": role, "access": access} if approve else None,
                 connection=connection
             )
 

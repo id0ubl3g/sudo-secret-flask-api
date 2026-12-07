@@ -1,4 +1,4 @@
-from config.permissions_config import ROLE_LEVELS
+from config.permissions_config import ACCESS_AREAS, ROLE_LEVELS
 from config.limits_config import *
 from config.session_config import *
 from config.input_config import *
@@ -193,6 +193,7 @@ class Server:
             "email": user["email"],
             "picture_url": user["picture_url"],
             "role": user["role"],
+            "access": self.account_service.effective_access(user["role"], user["access"]),
             "status": user["status"],
             "google_linked": user["google_linked"],
             "created_at": user["created_at"],
@@ -208,7 +209,7 @@ class Server:
 
     def serialize_profile(self, user: dict) -> dict:
         profile = self.serialize_user(user)
-        profile["permissions"] = sorted(self.account_service.permissions_for(user["role"]))
+        profile["permissions"] = sorted(self.account_service.permissions_for(user["role"], user["access"]))
         return profile
 
     def session_response(self, tokens: dict, user: dict, message: str) -> Response:
@@ -481,6 +482,9 @@ class Server:
             if "role" in data and data["role"] not in ROLE_LEVELS:
                 return self.create_error_response("Invalid role", 400)
 
+            if "access" in data and data["access"] not in ACCESS_AREAS:
+                return self.create_error_response("Invalid access", 400)
+
             validation_error = validate_user_data(data)
 
             if validation_error:
@@ -523,7 +527,10 @@ class Server:
             if data.get("role") not in ROLE_LEVELS:
                 return self.create_error_response("Invalid role", 400)
 
-            user = self.account_service.review_access_request(current_user, user_id, True, data["role"])
+            if data.get("access", "all") not in ACCESS_AREAS:
+                return self.create_error_response("Invalid access", 400)
+
+            user = self.account_service.review_access_request(current_user, user_id, True, data["role"], data.get("access", "all"))
             return jsonify({"message": "Access approved", "data": self.serialize_user(user)}), 200
 
         @self.app.route('/api/accounts/users/<string:user_id>/reject', methods=['POST'])

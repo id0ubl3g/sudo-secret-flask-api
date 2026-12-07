@@ -1,10 +1,12 @@
 APPROVE_USER_FIELDS = {
-    "role"
+    "role",
+    "access"
 }
 
 UPDATE_USER_FIELDS = {
     "name",
-    "role"
+    "role",
+    "access"
 }
 
 CREDENTIAL_FIELDS = {
